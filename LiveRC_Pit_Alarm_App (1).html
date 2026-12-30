@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pit Alarm">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f172a">
+<title>LiveRC Standalone Pit Alarm</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #16a34a;
+    --amber: #d97706;
+    --red: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 16px;
+    text-align: center;
+    transition: background 0.25s ease;
+    min-height: 100vh;
+  }
+  body.alarm-active {
+    background: #7f1d1d;
+    animation: bgFlash 1s infinite;
+  }
+  @keyframes bgFlash {
+    0%, 49% { background: #991b1b; }
+    50%, 100% { background: #450a0a; }
+  }
+  .container { max-width: 460px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  header h1 { font-size: 18px; margin: 0; color: var(--accent); }
+  .gear-btn {
+    background: var(--card); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 12px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 16px; margin-bottom: 12px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 700; }
+  .now-race { font-size: 26px; font-weight: 800; margin: 6px 0 2px; color: #fff; }
+  .sub-status { font-size: 12px; color: var(--muted); }
+  .race-badges { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .badge {
+    font-size: 22px; font-weight: 800; padding: 8px 16px; border-radius: 10px;
+    background: #0f172a; border: 2px solid #475569; color: #e2e8f0;
+  }
+  .badge.ondeck {
+    background: var(--red); border-color: #fca5a5; color: #fff;
+    animation: pulse 0.9s infinite;
+  }
+  .badge.prep {
+    background: var(--amber); border-color: #fde68a; color: #fff;
+  }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+  .alert-banner {
+    margin-top: 10px; font-size: 15px; font-weight: 800; color: #fde047; min-height: 20px;
+  }
+  .btn {
+    width: 100%; padding: 15px; border-radius: 10px; border: none;
+    font-size: 16px; font-weight: 800; cursor: pointer; margin-top: 8px;
+  }
+  #arm-btn { background: var(--green); color: #fff; }
+  #arm-btn.armed { background: #1e293b; color: #4ade80; border: 2px solid #4ade80; }
+  #mute-btn { background: #ffffff; color: #991b1b; display: none; font-size: 18px; }
+  #settings-panel { display: none; text-align: left; }
+  #settings-panel label { display: block; font-size: 13px; font-weight: 700; margin: 12px 0 4px; color: #cbd5e1; }
+  #settings-panel input, #settings-panel select {
+    width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #475569;
+    background: #0f172a; color: #fff; font-size: 16px;
+  }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .save-btn { background: #2563eb; color: #fff; margin-top: 14px; }
+  .test-row { display: flex; gap: 8px; margin-top: 10px; }
+  .test-row button { flex: 1; padding: 10px; font-size: 13px; background: #334155; color: #fff; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>LiveRC Pit Alarm</h1>
+    <button class="gear-btn" onclick="toggleSettings()">Settings</button>
+  </header>
+
+  <div id="settings-panel" class="card">
+    <div class="label">Configuration (Saved on Phone)</div>
+    <label>Driver Name(s)</label>
+    <input type="text" id="cfg-driver" placeholder="e.g. Jason Shald">
+    <div class="hint">Set your own name on each phone, or comma-separate multiple drivers.</div>
+
+    <label>LiveRC Track Subdomain</label>
+    <input type="text" id="cfg-track" placeholder="hobbyplexraceway">
+    <div class="hint">From <b>trackname</b>.liverc.com (Default: hobbyplexraceway)</div>
+
+    <label>Data Source Mode</label>
+    <select id="cfg-mode">
+      <option value="direct">Standalone Internet (Works Anywhere / No Pi Needed)</option>
+      <option value="pi">Local Pi Pit Monitor (http://pitmonitor.local:8080)</option>
+    </select>
+
+    <label>Simulate Current Race (Home Test)</label>
+    <input type="number" id="cfg-test" placeholder="Leave blank for live races">
+
+    <button class="btn save-btn" onclick="saveSettings()">Save &amp; Apply</button>
+    <div class="test-row">
+      <button onclick="testBeepOnce()">Test Horn Sound</button>
+      <button onclick="refreshScheduleNow()">Force Schedule Scan</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Currently On Track</div>
+    <div id="now-race" class="now-race">Connecting...</div>
+    <div id="conn-status" class="sub-status">Initializing LiveRC feed...</div>
+  </div>
+
+  <div class="card">
+    <div class="label" id="driver-title">Upcoming Races</div>
+    <div id="race-badges" class="race-badges">--</div>
+    <div id="alert-banner" class="alert-banner"></div>
+  </div>
+
+  <button id="arm-btn" class="btn" onclick="armAlarm()">Tap to Arm Audio &amp; Keep Screen Awake</button>
+  <button id="mute-btn" class="btn" onclick="acknowledgeAlarm()">ACKNOWLEDGE / SILENCE ALARM</button>
+</div>
+
+<script>
+const DEFAULT_CFG = {
+  driver: "Jason Shald",
+  track: "hobbyplexraceway",
+  mode: "direct",
+  testRace: ""
+};
+
+let cfg = JSON.parse(localStorage.getItem("liverc_pit_cfg") || "null") || { ...DEFAULT_CFG };
+let assignedRaces = [];
+let currentRace = null;
+let raceTitle = "Waiting for live race...";
+let lastScheduleFetch = 0;
+
+let armed = false;
+let acknowledgedKey = null;
+let latestOnDeckKey = null;
+let audioCtx = null;
+let alarmTimer = null;
+let wakeLock = null;
+
+function loadInputs() {
+  document.getElementById("cfg-driver").value = cfg.driver;
+  document.getElementById("cfg-track").value = cfg.track;
+  document.getElementById("cfg-mode").value = cfg.mode;
+  document.getElementById("cfg-test").value = cfg.testRace;
+}
+
+function toggleSettings() {
+  const p = document.getElementById("settings-panel");
+  p.style.display = p.style.display === "block" ? "none" : "block";
+  loadInputs();
+}
+
+function saveSettings() {
+  cfg.driver = document.getElementById("cfg-driver").value.trim() || "Jason Shald";
+  cfg.track = (document.getElementById("cfg-track").value.trim() || "hobbyplexraceway").toLowerCase();
+  cfg.mode = document.getElementById("cfg-mode").value;
+  cfg.testRace = document.getElementById("cfg-test").value.trim();
+  localStorage.setItem("liverc_pit_cfg", JSON.stringify(cfg));
+  lastScheduleFetch = 0;
+  acknowledgedKey = null;
+  document.getElementById("settings-panel").style.display = "none";
+  pollLoop();
+}
+
+async function armAlarm() {
+  armed = true;
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === "suspended") await audioCtx.resume();
+  playTone(660, 0.14);
+  setTimeout(() => playTone(880, 0.18), 160);
+
+  const btn = document.getElementById("arm-btn");
+  btn.innerText = "Alarm Armed (Audio + Screen Awake Active)";
+  btn.classList.add("armed");
+  requestWakeLock();
+}
+
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator) {
+      wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch (e) {}
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && armed) requestWakeLock();
+});
+
+function playTone(freq, duration) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = "square";
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+async function testBeepOnce() {
+  if (!audioCtx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === "suspended") await audioCtx.resume();
+  playTone(880, 0.2);
+  setTimeout(() => playTone(1174, 0.25), 230);
+  if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
+}
+
+function startAlarm() {
+  if (alarmTimer) return;
+  document.body.classList.add("alarm-active");
+  document.getElementById("mute-btn").style.display = "block";
+  alarmTimer = setInterval(() => {
+    playTone(880, 0.22);
+    setTimeout(() => playTone(1174, 0.28), 260);
+    if (navigator.vibrate) navigator.vibrate([350, 150, 350]);
+  }, 1500);
+}
+
+function stopAlarm() {
+  document.body.classList.remove("alarm-active");
+  document.getElementById("mute-btn").style.display = "none";
+  if (alarmTimer) {
+    clearInterval(alarmTimer);
+    alarmTimer = null;
+  }
+}
+
+function acknowledgeAlarm() {
+  acknowledgedKey = latestOnDeckKey;
+  stopAlarm();
+}
+
+async function fetchViaRelay(targetUrl) {
+  const relays = [
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+    `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+  ];
+  for (const relay of relays) {
+    try {
+      const res = await fetch(relay, { cache: "no-store" });
+      if (res.ok) return await res.text();
+    } catch (e) {}
+  }
+  throw new Error("All relays failed");
+}
+
+function extractRacesFromHtml(html, drivers) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const found = new Set();
+  doc.querySelectorAll("table, .panel, .card, tr, .heat-sheet").forEach((block) => {
+    const txt = (block.innerText || "").toLowerCase();
+    if (drivers.some((d) => d && txt.includes(d))) {
+      const m = txt.match(/race\s+#?(\d+)/i);
+      if (m) found.add(parseInt(m[1], 10));
+    }
+  });
+  return { doc, found };
+}
+
+function refreshScheduleNow() {
+  lastScheduleFetch = 0;
+  pollLoop();
+}
+
+async function pollLoop() {
+  document.getElementById("driver-title").innerText = `${cfg.driver} — Upcoming Races`;
+
+  if (cfg.mode === "pi") {
+    try {
+      const res = await fetch("http://pitmonitor.local:8080/api/state", { cache: "no-store" });
+      const st = await res.json();
+      currentRace = cfg.testRace ? parseInt(cfg.testRace, 10) : st.current_race;
+      raceTitle = cfg.testRace ? `Race ${cfg.testRace} (Simulated)` : st.race_title;
+      assignedRaces = st.assigned_races || [];
+      document.getElementById("conn-status").innerText = "Connected to Pi Pit Monitor";
+      renderUI();
+      return;
+    } catch (e) {
+      document.getElementById("conn-status").innerText = "Pi unreachable — switch to Standalone Mode in Settings";
+      return;
+    }
+  }
+
+  try {
+    if (cfg.testRace && !isNaN(parseInt(cfg.testRace, 10))) {
+      currentRace = parseInt(cfg.testRace, 10);
+      raceTitle = `Race ${currentRace} (Simulated Test)`;
+    } else {
+      const scoringUrl = `https://${cfg.track}.liverc.com/live/scoring/`;
+      const html = await fetchViaRelay(scoringUrl);
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const bodyTxt = doc.body ? doc.body.innerText : "";
+      const m = bodyTxt.match(/Race\s+#?(\d+)\s*[:\-]?\s*([^\n\r]{0,38})/i);
+      if (m) {
+        currentRace = parseInt(m[1], 10);
+        raceTitle = `Race ${m[1]}${m[2].trim() ? ": " + m[2].trim() : ""}`;
+      } else {
+        raceTitle = "No active race on track";
+      }
+    }
+
+    const now = Date.now();
+    if (now - lastScheduleFetch > 45000) {
+      lastScheduleFetch = now;
+      const drivers = cfg.driver.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      const resultsUrl = `https://${cfg.track}.liverc.com/results/`;
+      const resHtml = await fetchViaRelay(resultsUrl);
+      const { doc, found } = extractRacesFromHtml(resHtml, drivers);
+
+      const subLinks = Array.from(doc.querySelectorAll("a[href*='view_event'], a[href*='heat'], a[href*='round']"))
+        .map((a) => a.getAttribute("href"))
+        .filter(Boolean)
+        .map((href) => href.startsWith("http") ? href : `https://${cfg.track}.liverc.com${href.startsWith("/") ? "" : "/"}${href}`)
+        .filter((v, i, arr) => arr.indexOf(v) === i)
+        .slice(0, 2);
+
+      for (const link of subLinks) {
+        try {
+          const subHtml = await fetchViaRelay(link);
+          const sub = extractRacesFromHtml(subHtml, drivers);
+          sub.found.forEach((r) => found.add(r));
+        } catch (e) {}
+      }
+
+      if (found.size > 0) {
+        assignedRaces = Array.from(found).sort((a, b) => a - b);
+      }
+    }
+
+    document.getElementById("conn-status").innerText = `Live: ${cfg.track}.liverc.com (${new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'})})`;
+  } catch (err) {
+    document.getElementById("conn-status").innerText = "Retrying LiveRC connection...";
+  }
+
+  renderUI();
+}
+
+function renderUI() {
+  document.getElementById("now-race").innerText = raceTitle;
+  const badgeBox = document.getElementById("race-badges");
+  const alertBox = document.getElementById("alert-banner");
+
+  if (!assignedRaces || assignedRaces.length === 0) {
+    badgeBox.innerHTML = `<span style="color:#94a3b8;font-size:14px;">No heats/mains found yet for ${cfg.driver}</span>`;
+    alertBox.innerText = "";
+    stopAlarm();
+    return;
+  }
+
+  const onDeck = currentRace !== null ? assignedRaces.filter((r) => r === currentRace + 1) : [];
+  const prep = currentRace !== null ? assignedRaces.filter((r) => r === currentRace + 2) : [];
+
+  badgeBox.innerHTML = assignedRaces.map((r) => {
+    let cls = "badge";
+    if (onDeck.includes(r)) cls += " ondeck";
+    else if (prep.includes(r)) cls += " prep";
+    return `<div class="${cls}">Race ${r}</div>`;
+  }).join("");
+
+  if (onDeck.length > 0) {
+    latestOnDeckKey = `${currentRace}-${onDeck.join(",")}`;
+    alertBox.innerText = `ON DECK! Race ${onDeck.join(", ")} is UP NEXT!`;
+    if (armed && acknowledgedKey !== latestOnDeckKey) {
+      startAlarm();
+    }
+  } else if (prep.length > 0) {
+    alertBox.innerText = `2 Races Away (Race ${prep.join(", ")}) — Start Prepping`;
+    stopAlarm();
+  } else {
+    alertBox.innerText = "";
+    stopAlarm();
+  }
+}
+
+loadInputs();
+pollLoop();
+setInterval(pollLoop, 4500);
+</script>
+</body>
+</html>
